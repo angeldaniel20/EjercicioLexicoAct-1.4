@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Analizador Léxico OpenBSD</title>
+   <style>
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        max-width: 800px;
+        margin: 40px auto;
+        padding: 0 20px;
+        background-color: #ffffff;
+        color: #222;
+        line-height: 1.5;
+    }
+
+    h2 { 
+        font-weight: 600;
+        border-bottom: 1px solid #eee;
+        padding-bottom: 8px;
+    }
+    
+    /* Caja de info minimalista */
+    .info-box {
+        background-color: #f8f9fa;
+        border-radius: 6px;
+        padding: 12px 16px;
+        margin-bottom: 24px;
+        font-size: 0.9em;
+    }
+
+    .code-tag {
+        background: #eee;
+        padding: 2px 5px;
+        border-radius: 3px;
+        font-family: monospace;
+        font-weight: bold;
+    }
+
+    /* Formulario */
+    textarea {
+        width: 100%;
+        height: 80px;
+        padding: 12px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        font-family: monospace;
+        box-sizing: border-box;
+        margin-bottom: 12px;
+    }
+
+    button {
+        background-color: #000;
+        color: #fff;
+        padding: 8px 16px;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: opacity 0.2s;
+    }
+
+    button:hover { opacity: 0.8; }
+
+    /* Tabla limpia */
+    table { 
+        width: 100%; 
+        border-collapse: collapse; 
+        margin-top: 24px; 
+    }
+
+    th, td { 
+        padding: 12px 8px; 
+        text-align: left; 
+        border-bottom: 1px solid #eee; 
+    }
+
+    th { 
+        font-size: 0.85em; 
+        text-transform: uppercase; 
+        color: #666; 
+    }
+    
+    .token-col { font-family: monospace; color: #e03131; } 
+    .struct-col { color: #1971c2; }
+</style>
+</head>
+<body>
+
+    <h2>Analizador Léxico: OpenBSD</h2>
+
+    <div class="info-box">
+        <strong>Comandos reconocidos:</strong><br><br>
+        <span class="code-tag">pfctl</span>
+        <span class="code-tag">pkg_add</span>
+        <span class="code-tag">rcctl</span>
+        <span class="code-tag">doas</span>
+        <span class="code-tag">syspatch</span>
+        <span class="code-tag">vmctl</span>
+        <span class="code-tag">ifconfig</span>
+        <span class="code-tag">netstat</span>
+        <span class="code-tag">dmesg</span>
+        <span class="code-tag">chmod</span>
+        <span class="code-tag">( )</span>
+    </div>
+
+    <textarea id="codeBlock" placeholder="Ejemplo: doas pkg_add firefox"></textarea>
+    <button onclick="analizarCodigo()">Analizar</button>
+
+    <table id="resultado">
+        <thead>
+            <tr>
+                <th>Línea</th>
+                <th>Token (ID)</th>
+                <th>Estructura</th> <th>Descripción</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <script>
+        const openBSDData = {
+            "pfctl":    { token: "CMD_FIREWALL", desc: "Controla el firewall Packet Filter." },
+            "pkg_add":  { token: "CMD_PACKAGE_MGR", desc: "Instala y actualiza paquetes." },
+            "rcctl":    { token: "CMD_SERVICE_CTRL", desc: "Gestiona servicios del sistema." },
+            "doas":     { token: "CMD_PRIVILEGE", desc: "Ejecuta comandos como otro usuario." },
+            "syspatch": { token: "CMD_SYSTEM_UPDATE", desc: "Aplica parches de seguridad." },
+            "vmctl":    { token: "CMD_VM_MANAGER", desc: "Administra máquinas virtuales." },
+            "ifconfig": { token: "CMD_NETWORK_IF", desc: "Configura interfaces de red." },
+            "netstat":  { token: "CMD_NETWORK_STAT", desc: "Muestra estadísticas de red." },
+            "dmesg":    { token: "CMD_KERNEL_LOG", desc: "Muestra mensajes del kernel." },
+            "chmod":    { token: "CMD_PERMISSION", desc: "Cambia permisos de archivos." }
+        };
+
+        function analizarCodigo() {
+            const input = document.getElementById("codeBlock").value;
+            const lines = input.split('\n');
+            const tbody = document.querySelector("#resultado tbody");
+            tbody.innerHTML = ""; 
+
+            lines.forEach((line, index) => {
+                const regex = /([a-zA-Z0-9_]+|[()])/g;
+                let match;
+                while ((match = regex.exec(line)) !== null) {
+                    const lexemaOriginal = match[0];
+                    const lexemaLower = lexemaOriginal.toLowerCase();
+                    
+                    let tokenID = "";
+                    let estructuraVisual = "";
+                    let descripcion = "";
+                    let isRecognized = false;
+
+                    // 1. Comandos OpenBSD
+                    if (openBSDData[lexemaLower]) {
+                        tokenID = openBSDData[lexemaLower].token;
+                        // Aquí restauramos el texto "Palabra Reservada"
+                        estructuraVisual = `&lt;Reservada ${capitalize(lexemaOriginal)}&gt;`;
+                        descripcion = openBSDData[lexemaLower].desc;
+                        isRecognized = true;
+                    } 
+                    // 2. Paréntesis
+                    else if (lexemaOriginal === "(") {
+                        tokenID = "SYM_LPAREN";
+                        estructuraVisual = "&lt;Paréntesis de apertura&gt;";
+                        descripcion = "Inicio de agrupación";
+                        isRecognized = true;
+                    } 
+                    else if (lexemaOriginal === ")") {
+                        tokenID = "SYM_RPAREN";
+                        estructuraVisual = "&lt;Paréntesis de cierre&gt;";
+                        descripcion = "Fin de agrupación";
+                        isRecognized = true;
+                    }
+
+                    if (isRecognized) {
+                        tbody.innerHTML += `<tr>
+                            <td>${index + 1}</td>
+                            <td class="token-col">${tokenID}</td>
+                            <td class="struct-col">${estructuraVisual}</td>
+                            <td>${descripcion}</td>
+                        </tr>`;
+                    }
+                }
+            });
+        }
+
+        function capitalize(s) {
+            return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+        }
+    </script>
+</body>
+</html>
